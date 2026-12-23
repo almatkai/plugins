@@ -55,10 +55,7 @@ case $(uname -s)-$(uname -m) in
   Linux-x86_64) host=linux-x64 ;;
   Linux-aarch64|Linux-arm64) host=linux-arm64 ;;
   MINGW*-*|MSYS*-*)
-    case ${PROCESSOR_ARCHITEW6432:-${PROCESSOR_ARCHITECTURE:-}} in
-      ARM64) host=windows-arm64 ;;
-      *) host=windows-x64 ;;
-    esac ;;
+    host=windows-$(sh "$(dirname "$0")/../ts/scripts/windows-arch.sh") ;;
   *) host=unsupported ;;
 esac
 platform=${platform:-$host}
