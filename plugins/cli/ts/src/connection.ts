@@ -193,6 +193,7 @@ export class Connection {
   }
 
   private socketOpen(): boolean {
+    if (this.fd < 0) return !this.socket.destroyed;
     return !this.socket.destroyed && (this.socket as unknown as { _handle?: { fd?: number } })._handle?.fd === this.fd;
   }
 
@@ -209,7 +210,10 @@ export class Connection {
       const head = this.unsent[0] as Buffer;
       let written: number;
       try {
-        written = writeSync(this.fd, head);
+        if (this.fd < 0) {
+          this.socket.write(head);
+          written = head.length;
+        } else written = writeSync(this.fd, head);
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code ?? "";
         if (EAGAIN.has(code)) break;

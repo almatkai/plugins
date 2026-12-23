@@ -1,6 +1,7 @@
-import { realpathSync } from "node:fs";
+﻿import { realpathSync } from "node:fs";
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
+import { installWindowsFs, windowsNative } from "./libc-win32.ts";
 
 export const LIBC_FILE = "ardia-libc.so";
 export const LIBC_UNAVAILABLE = 252;
@@ -94,7 +95,15 @@ export function dlopenReason(error: unknown): string {
   return line || "it didn't load";
 }
 
+export const WINDOWS = process.platform === "win32";
+
 export function loadLibc(file: string = libcBeside()): void {
+  if (WINDOWS) {
+    loaded = windowsNative as unknown as Native;
+    loadedFile = "(built in)";
+    installWindowsFs();
+    return;
+  }
   const module = { exports: {} as Record<string, unknown> };
   try {
     process.dlopen(module, file);
@@ -360,7 +369,7 @@ function refused(call: string, result: number): NativePngRefused {
 }
 
 export function pngUnfilterNative(raw: Uint8Array, width: number, height: number, channels: number): Uint8Array | null {
-  if (loaded === undefined) return null;
+  if (loaded === undefined || WINDOWS) return null;
   if (!validDim(width) || !validDim(height) || (channels !== 3 && channels !== 4)) throw refused("unfilter", -constants.errno.EINVAL);
   const view = Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
   const out = loaded.pngUnfilter(view, width, height, channels);
@@ -369,7 +378,7 @@ export function pngUnfilterNative(raw: Uint8Array, width: number, height: number
 }
 
 export function pngPackRgbaNative(pixels: Uint8Array, width: number, height: number): Uint8Array | null {
-  if (loaded === undefined) return null;
+  if (loaded === undefined || WINDOWS) return null;
   if (!validDim(width) || !validDim(height)) throw refused("pack", -constants.errno.EINVAL);
   const view = Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength);
   const out = loaded.pngPackRgba(view, width, height);
@@ -378,7 +387,7 @@ export function pngPackRgbaNative(pixels: Uint8Array, width: number, height: num
 }
 
 export function pngCompareNative(a: Uint8Array, b: Uint8Array, width: number, height: number, limitSq: number): [number, Uint8Array] | null {
-  if (loaded === undefined) return null;
+  if (loaded === undefined || WINDOWS) return null;
   if (!validDim(width) || !validDim(height) || !Number.isFinite(limitSq)) throw refused("compare", -constants.errno.EINVAL);
   const viewA = Buffer.from(a.buffer, a.byteOffset, a.byteLength);
   const viewB = Buffer.from(b.buffer, b.byteOffset, b.byteLength);

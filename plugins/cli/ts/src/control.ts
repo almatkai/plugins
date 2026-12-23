@@ -11,6 +11,7 @@ import { toStderr } from "./printable.ts";
 import { cachedCaller } from "./caller.ts";
 import { openRemoteSession, RemoteCallError, type RemoteSessionHandle, resolveRemoteHost } from "./remote.ts";
 import { controlFilePath, firstAccepting, gpuiDataDir, socketOrder, webuiDataDir } from "./socket-folder.ts";
+import { connectPipe, findControlPipe, WINDOWS, windowsDataDir } from "./windows-pipe.ts";
 import { strOf } from "./util/repr.ts";
 import { truthy } from "./util/values.ts";
 
@@ -393,6 +394,7 @@ export async function withSession<T>(dataDir: string | undefined, work: (session
       remote?.close();
     }
   }
+  if (WINDOWS) return withWindowsSession(dataDir, work, wait, watch);
   const candidates = socketFiles(dataDir);
   const { path, socket } = await whileStarting(
     (seen) => {
@@ -420,6 +422,38 @@ export async function withSession<T>(dataDir: string | undefined, work: (session
     if (peer === undefined || typeof fd !== "number") throw unreachable(`${name} couldn't check who serves it`);
     if (peer !== uid()) throw unreachable(`${name} is served by another user`);
     connection = new Connection(socket, fd, interrupted, subscription);
+    await hello(connection, name, cachedCaller(), wait);
+    connection.greeted();
+    return await work(new Session(connection));
+  } finally {
+    subscription(undefined);
+    connection?.close();
+    socket.destroy();
+  }
+}
+
+async function withWindowsSession<T>(dataDir: string | undefined, work: (session: Session) => Promise<T>, wait: HelloWait, watch: StartupWatch): Promise<T> {
+  const root = windowsDataDir(dataDir);
+  const { name, socket } = await whileStarting(
+    async () => {
+      if (interrupted()) throw new ControlFailure({ kind: "interrupted" });
+      const name = findControlPipe(root);
+      if (name === undefined) throw unreachable(`no control pipe is open for ${root}`);
+      try {
+        return { name, socket: await connectPipe(name, CONNECT_TIMEOUT) };
+      } catch (error) {
+        throw unreachable(error instanceof Error ? error.message : String(error));
+      }
+    },
+    controlMissing,
+    watch,
+    { root, isDefault: dataDir === undefined },
+  );
+  const subscription = interruptSubscription();
+  let connection: Connection | undefined;
+  try {
+    if (interrupted()) throw new ControlFailure({ kind: "interrupted" });
+    connection = new Connection(socket, -1, interrupted, subscription);
     await hello(connection, name, cachedCaller(), wait);
     connection.greeted();
     return await work(new Session(connection));

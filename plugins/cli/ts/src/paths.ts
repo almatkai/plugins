@@ -16,7 +16,7 @@ export function envSet(name: string): string | undefined {
 }
 
 export function uid(): number {
-  return process.getuid?.() ?? -1;
+  return process.getuid?.() ?? (process.platform === "win32" ? 0 : -1);
 }
 
 export { strerror } from "./libc.ts";
