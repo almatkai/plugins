@@ -42,7 +42,7 @@ function released(change: (programs: Record<string, string>) => Record<string, s
   }
   for (const notice of ["LICENSE", "THIRD_PARTY_NOTICES.md", "cua_driver_sdk.dll"]) writeFileSync(join(top, notice), notice);
   const zip = join(work, "driver.zip");
-  expect(spawnSync(join(system, "tar.exe"), ["-a", "-cf", zip, "-C", work, before.pin.name]).status).toBe(0);
+  expect(spawnSync(join(system, "tar.exe"), ["-a", "-cf", zip, "-C", work, before.pin.name], { timeout: 30_000 }).status).toBe(0);
   windowsPins[PLATFORM] = { name: before.pin.name, sha256: digest(zip), programs: change(programs) };
   let downloads = 0;
   tools.platform = PLATFORM;
