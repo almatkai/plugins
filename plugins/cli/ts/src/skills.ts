@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, closeSync, constants as fsConstants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, win32 } from "node:path";
 import { dumps, type JsonObject, object, parseText, type Value } from "./json.ts";
-import { errnoOf, home, join, strerror } from "./paths.ts";
+import { errnoOf, home, join, strerror, WINDOWS } from "./paths.ts";
 import { stepBoundary } from "./after-update.ts";
 import { CUA_VERSION, Refused, skillPack } from "./cua-skill.ts";
 import { chainIsSafe, commitPack, recoverAside, replaceFile, safeParent, SkillError } from "./skill-commit.ts";
@@ -85,11 +86,6 @@ function isFile(path: string): boolean {
 
 function present(path: string): boolean {
   return isLink(path) || exists(path);
-}
-
-function parent(path: string): string {
-  const cut = path.lastIndexOf("/");
-  return cut <= 0 ? "/" : path.slice(0, cut);
 }
 
 export function destination(target: string, project: boolean): string {
@@ -273,7 +269,7 @@ const SKILL_DIRS = Object.values(TARGETS).flat();
 
 function recoverFolder(folder: string): void {
   try {
-    if (chainIsSafe(folder, SKILL_DIRS)) recoverAside(parent(folder), folder.slice(folder.lastIndexOf("/") + 1));
+    if (chainIsSafe(folder, SKILL_DIRS)) recoverAside(dirname(folder), basename(folder));
   } catch {}
 }
 
@@ -337,7 +333,7 @@ function noteCompanions(folder: string, names: string[]): void {
 }
 
 function companionFolder(folder: string): string {
-  return join(parent(folder), CUA_SKILL);
+  return join(dirname(folder), CUA_SKILL);
 }
 
 async function installCompanion(folder: string): Promise<string> {
@@ -372,10 +368,6 @@ function recordPath(): string {
   return join(cliHome(), "skills.json");
 }
 
-function isAbsolute(path: string): boolean {
-  return path.startsWith("/");
-}
-
 function recordedFolders(): string[] {
   let folders: Value | undefined;
   try {
@@ -396,6 +388,11 @@ function recordedFolders(): string[] {
 }
 
 function normalized(path: string): string {
+  if (process.platform === "win32") {
+    const { root } = win32.parse(path);
+    const parts = path.slice(root.length).split(/[\\/]/u).filter((part) => part !== "" && part !== ".");
+    return root.replaceAll("/", "\\") + parts.join("\\");
+  }
   const parts = path.split("/").filter((part) => part !== "" && part !== ".");
   return `/${parts.join("/")}`;
 }
@@ -403,8 +400,8 @@ function normalized(path: string): string {
 function saveRecord(folders: string[]): void {
   const path = recordPath();
   try {
-    mkdirSync(parent(path), { recursive: true });
-    const staging = join(parent(path), `.skills.${process.pid}.json`);
+    mkdirSync(dirname(path), { recursive: true });
+    const staging = join(dirname(path), `.skills.${process.pid}.json`);
     writeFileSync(staging, markerText(object([["folders", [...new Set(folders)]]])));
     renameSync(staging, path);
   } catch {}
@@ -439,14 +436,14 @@ export async function install(targets: string[], project: boolean, computerUse: 
     installed.push(absolute(folder));
     out.push(`${label}: ${folder}`);
     const companions = computerUse === "unless-opted-out" ? readMarker(folder)?.get("companions") ?? undefined : undefined;
-    if (computerUse === true || (computerUse === "unless-opted-out" && wantsCompanion(folder, companions))) {
+    if (!WINDOWS && (computerUse === true || (computerUse === "unless-opted-out" && wantsCompanion(folder, companions)))) {
       await stepBoundary();
       const [line, failed] = await companionLine(companionFolder(folder));
       out.push(`${label}: ${line}`);
       await stepBoundary();
       if (failed) status = 1;
       else noteCompanions(folder, [...COMPANIONS]);
-    } else if (computerUse === "unless-opted-out" && companions === undefined) {
+    } else if (!WINDOWS && computerUse === "unless-opted-out" && companions === undefined) {
       await stepBoundary();
       noteCompanions(folder, [...COMPANIONS]);
     }
@@ -496,6 +493,7 @@ function mentions(companions: Value, name: string): boolean {
 }
 
 function wantsCompanion(folder: string, companions: Value | undefined): boolean {
+  if (WINDOWS) return false;
   const cua = companionFolder(folder);
   const ours = !isLink(cua) && markedFiles(cua, CUA_SKILL) !== undefined;
   return (companions === undefined && !present(cua)) || (ours && (companions === undefined || mentions(companions, CUA_SKILL)));
@@ -537,7 +535,7 @@ export async function refresh(): Promise<Lines> {
       }
     }
     await stepBoundary();
-    if (companions === undefined) noteCompanions(folder, [...COMPANIONS]);
+    if (!WINDOWS && companions === undefined) noteCompanions(folder, [...COMPANIONS]);
   }
   await stepBoundary();
   saveRecord(remembered);
