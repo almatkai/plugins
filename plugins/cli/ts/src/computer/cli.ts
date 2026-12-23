@@ -26,6 +26,7 @@ import {
   agentDisplayState, busy, type LifecycleLock, privateRuntimeDir, readRoute, recordDaemon, recordedDaemon, type Route, routeEnv, runtimeDir, saveRoute, sizeOf, startAgentDisplay, swayConfigPath, takeLifecycleLock, UNIT, unitPath, unitState,
   withLifecycleLock,
 } from "./linux.ts";
+import { ensureWindowsDriver, startWindowsDaemon, WINDOWS_VERSION, windowsDriverIsBehind } from "./windows.ts";
 import { forward, runAttached, supervise, type Supervised } from "./supervise.ts";
 import type { ChildProcess } from "node:child_process";
 import { constants as osConstants, tmpdir } from "node:os";
@@ -39,6 +40,8 @@ const DAEMON_COMMANDS = ["mcp", "call", "serve", "permissions"];
 const HANDED_OVER = ["mcp", "serve"];
 const UNSUPPORTED = `ardia computer: computer use through cua-driver needs ${SUPPORTED_PLATFORMS} here`;
 const LINUX_ONLY = "ardia computer: display is Linux only: on macOS cua-driver drives the apps on your own desktop";
+const WINDOWS_DISPLAY = "ardia computer: display is Linux only: on Windows cua-driver drives the apps on your own desktop";
+const WINDOWS_SKILLS = "ardia computer: cua-driver's skill isn't installed on Windows yet; ardia computer list-tools and ardia computer describe <tool> say what each tool does";
 const NEXT_LINE = "next: ardia computer call list_windows '{}'";
 const TARGETS = ["general", "claude-code", "codex", "cursor", "opencode"];
 const PINNED_MESSAGE = `ardia computer: cua-driver is pinned at ${VERSION} and updates with the ardia command (the app installs new versions), not through cua's installer`;
@@ -53,7 +56,7 @@ export const HELP = `usage: ardia computer <cua-driver command> [args]
        ardia computer display on|off|status|run <program> [args]
        ardia computer mcp-config [--target general|claude-code|codex|cursor|opencode]
 
-Operates native apps (computer use) on macOS and Linux (x86_64) through cua-driver ${VERSION} (github.com/trycua/cua,
+Operates native apps (computer use) on macOS, Windows and Linux (x86_64) through cua-driver ${VERSION} (github.com/trycua/cua,
 MIT), pinned and checked by ardia. Use ardia browse for web pages in Ardia.
 
   setup        download the pinned driver and link a cua-driver command to this one. On macOS it puts CuaDriver.app
@@ -246,8 +249,11 @@ async function refresh(io: CommandIo): Promise<number> {
 }
 
 export function mcpConfig(target: string): string {
-  const command = ardiaCommand();
+  const windows = host() === "windows";
+  const command = windows ? process.execPath : ardiaCommand();
   const args = ["computer", "mcp"];
+  if (windows && target === "claude-code") return `claude mcp add --scope user ${SERVER_NAME} -- "${command}" ${args.join(" ")}`;
+  if (windows && target === "codex") return `codex mcp add ${SERVER_NAME} -- "${command}" ${args.join(" ")}`;
   if (target === "claude-code") {
     const entry = dumps(new Map<string, Value>([["command", command], ["args", args]]), "spaced", true);
     return `claude mcp add-json --scope user ${SERVER_NAME} ${quoteShellWord(entry)}`;
@@ -911,12 +917,64 @@ async function runDriver(io: CommandIo, argv: readonly string[]): Promise<number
   return runSupervised(io, binary, installed, argv, macContext());
 }
 
+async function windowsComputer(io: CommandIo, argv: readonly string[]): Promise<number> {
+  const first = argv[0] ?? "";
+  if (first === "mcp-config") return printMcpConfig(io, argv.slice(1));
+  if (first === "display") return fail(io, "unsupported_platform", [WINDOWS_DISPLAY]);
+  if (first === "skills") return fail(io, "driver_command_refused", [WINDOWS_SKILLS], 2);
+  if (Object.hasOwn(REFUSED, first)) return fail(io, "driver_command_refused", [REFUSED[first] as string], 2);
+  if (first === "refresh" && argv.length === 1) {
+    if (!windowsDriverIsBehind()) return 0;
+    const refreshed = await guardedAfterUpdate(() =>
+      guarded(io, async () => {
+        io.out(`updated ${(await ensureWindowsDriver((line) => io.err(line))).binary} (${WINDOWS_VERSION})`);
+        return 0;
+      }),
+    );
+    return refreshed ?? 0;
+  }
+  const ran = await guarded(io, async () => (first === "setup" ? windowsSetup(io, argv.slice(1)) : runWindowsDriver(io, argv)));
+  return ran ?? 0;
+}
+
+async function windowsSetup(io: CommandIo, argv: readonly string[]): Promise<number> {
+  const parsed = parseArgs("ardia computer setup", argv, linuxSpecs());
+  if (!parsed.ok) return parseFailed(io, parsed);
+  const { binary, installed } = await ensureWindowsDriver((line) => io.err(line));
+  io.out(`${installed ? "installed" : "current"} ${binary} (${WINDOWS_VERSION})`);
+  if ((await runDriverQuietly(binary, "telemetry", "disable")) === 0) io.out("cua-driver telemetry off (ardia computer telemetry enable turns it back on)");
+  io.out(NEXT_LINE);
+  return 0;
+}
+
+async function runWindowsDriver(io: CommandIo, argv: readonly string[]): Promise<number> {
+  const command = argv[0] ?? "";
+  const { binary } = await ensureWindowsDriver((line) => io.err(line));
+  const passed = command === "help" ? ["--help", ...argv.slice(1)] : [...argv];
+  const managed = !helpAsked(argv) && !explicitSocket(argv);
+  if (managed && command === "call") {
+    try {
+      await startWindowsDaemon(binary);
+    } catch (error) {
+      if (error instanceof DaemonFailure) return fail(io, error.code, [`ardia computer: ${error.message}`]);
+      throw error;
+    }
+  }
+  if (managed && command === "mcp" && !argv.includes("--direct")) passed.push("--direct");
+  io.flush();
+  const ran = await runAttached(binary, [binary, ...passed], driverEnv());
+  if (ran.spawnErrno !== undefined) return fail(io, "driver_spawn_failed", [`${pythonOsError(ran.spawnErrno)}: [Errno ${ran.spawnErrno}] ${strerror(ran.spawnErrno)}: '${binary}'`]);
+  if (ran.status !== 0) io.errorCode = classifyDriverExit(command, ran.status, "", ran.signal);
+  return ran.status;
+}
+
 export async function computerMain(io: CommandIo, argv: readonly string[]): Promise<number> {
   const first = argv[0];
   if (first === undefined || first === "-h" || first === "--help") {
     io.write(HELP);
     return 0;
   }
+  if (host() === "windows") return windowsComputer(io, argv);
   if (first === "setup") return setup(io, argv.slice(1));
   if (first === "mcp-config") return printMcpConfig(io, argv.slice(1));
   if (first === "display") return display(io, argv.slice(1));

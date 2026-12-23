@@ -2,7 +2,8 @@ import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFi
 import { dirname } from "node:path";
 import { now } from "./clock.ts";
 import { dumps, Float, type JsonObject, parse, TELEMETRY_JSON_DEPTH, type Value } from "./json.ts";
-import { envSet, expandUser, home, join, LINUX, purePath, xdgDir } from "./paths.ts";
+import { envSet, expandUser, home, join, LINUX, purePath, WINDOWS, xdgDir } from "./paths.ts";
+import { windowsDataDir } from "./socket-folder.ts";
 import { close, closeDir, type Dir, openPrivate, readPrivate, takeLockRetrying, writePrivate } from "./privatefs.ts";
 import { type Call, dataDirArg, leadingTokens, namesTestEndpoint, TEST_ENDPOINT_ENV } from "./telemetry.ts";
 import { installedDataDir } from "./control.ts";
@@ -100,6 +101,7 @@ function carryForward(from: string, to: string): void {
 }
 
 export function defaultCliHome(linux: boolean = LINUX): string {
+  if (WINDOWS && !linux) return join(windowsDataDir(), "CLI");
   const mac = join(home(), "Library", "Application Support", "Ardia", "CLI");
   if (!linux) return mac;
   const xdg = join(xdgDir("XDG_DATA_HOME", ".local", "share"), "ardia", "cli");
@@ -175,6 +177,7 @@ export type UsageOptions = {
 function recordingHomeFor(options?: UsageOptions): string | undefined {
   if (options?.thinClient) {
     if (isDevBuild() || options.home === undefined) return undefined;
+    if (WINDOWS) return purePath(defaultCliHome());
     const mac = join(options.home, "Library", "Application Support", "Ardia", "CLI");
     if (!LINUX) return purePath(mac);
     const xdg = options.xdgDataHome && options.xdgDataHome.startsWith("/") ? options.xdgDataHome : join(options.home, ".local", "share");

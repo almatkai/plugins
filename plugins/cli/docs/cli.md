@@ -105,7 +105,7 @@ that is CPython 3.13 behaviour the program reproduces on purpose, in the shared 
   pipe). `ardia --help` tells an agent to run `ardia --skill` unless an ardia skill is already in its context.
 - `ardia computer <cua-driver command> [args]`, `ardia computer setup [--no-grant] [--route …]`,
   `ardia computer display on|off|status|run` (Linux) and `ardia computer mcp-config [--target …]` operate native apps on
-  macOS and Linux through the pinned cua-driver (see Computer use).
+  macOS, Windows and Linux through the pinned cua-driver (see Computer use).
 - `ardia scripts new|test|install|uninstall|list` writes, tests and installs userscripts (see Userscripts).
 - `ardia config path|init|get|set|unset|list|edit|check` reads, writes and checks `config.json` (see
   `docs/config.md`, The ardia command). Never needs Ardia running.
@@ -2850,6 +2850,22 @@ for the others.
 is ardia's (path and CDHash match the record) and older than the pin, it stops the daemon and swaps in the new one
 (staged next to it, renamed into place); otherwise it does nothing.
 
+### On Windows
+
+`ardia computer` runs on Windows x64 and ARM64. The pinned asset is `cua-driver-rs-<V>-windows-{x86_64,arm64}.zip`
+(`windowsPins` in `ts/src/computer/windows.ts`: its sha256 and the sha256 of each program inside). `WINDOWS_VERSION` is
+separate from the macOS and Linux `VERSION`, so the auto-update of those pins never leaves Windows with a version it has
+no digests for; move it by hand. The driver goes to `$ARDIA_CLI_HOME/cua-driver/<V>/windows/`, unpacked by the system's
+`tar.exe` into a `.driver-*` folder and renamed into place. Only `cua-driver.exe`, `cua-driver-uia.exe`,
+`cua-cursor-theme.exe`, `LICENSE` and `THIRD_PARTY_NOTICES.md` are kept. Every run hashes the three programs and fetches
+the driver again when one differs.
+
+The first command that needs the driver downloads it (`setup` does it ahead of time and turns the driver's telemetry
+off). `call` starts `cua-driver serve` in the background without a window when nothing listens on
+`\\.\pipe\cua-driver`; `ardia computer stop` ends it. `mcp` runs with `--direct`, so it needs no service. There is no
+permission step. `display` is Linux only. cua's skill isn't installed on Windows yet: `skills install` adds ardia's own.
+`mcp-config` names the `ardia.exe` that printed it.
+
 ### On Linux
 
 There is no TCC on Linux, so there's no `CuaDriver.app`, no `/Applications` copy, no codesign, no LaunchServices and
@@ -4026,8 +4042,8 @@ The same CLI, with these differences:
   Keychain tool, which Linux doesn't have.
 - `ardia computer` runs on x86_64 (Computer use › [On Linux](#on-linux)): no TCC step, a pinned Linux driver, and a
   route to the desktop or to a headless sway agent display (`ardia computer display`). Linux arm64 isn't supported:
-  `setup` and every passthrough print `ardia computer: computer use through cua-driver needs macOS or Linux on x86_64
-  here` and exit 1, and `computer refresh` does nothing. `skills install` puts cua's `LINUX.md` in place of `MACOS.md`.
+  `setup` and every passthrough print `ardia computer: computer use through cua-driver needs macOS, Windows or
+  Linux on x86_64 here` and exit 1, and `computer refresh` does nothing. `skills install` puts cua's `LINUX.md` in place of `MACOS.md`.
 - The caller name (`ts/src/caller.ts`) walks the parent processes through `/proc/<pid>/stat`, `exe` and `cmdline`
   instead of libproc and `sysctl`; app bundles don't exist here, so a process with no known agent above it is
   `ardia`. Telemetry's `startup_ms` reads the process start from `/proc/self/stat` against `CLOCK_BOOTTIME`.

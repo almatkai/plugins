@@ -45,7 +45,7 @@ const LINUX_KEPT = ["cua-driver", "cua-cursor-theme", ...DRIVER_NOTICES];
 const LINUX_HELPER = "wayland-helper";
 const LINUX_HELPER_SCRIPT = `${LINUX_HELPER}/install.sh`;
 const STAMP_NAME = ".verified.json";
-export const SUPPORTED_PLATFORMS = "macOS or Linux on x86_64";
+export const SUPPORTED_PLATFORMS = "macOS, Windows or Linux on x86_64";
 const VERSION_DIR = /^[0-9]+\.[0-9]+\.[0-9]+$/;
 const DOWNLOAD_TIMEOUT_S = 60;
 export const downloadLimits = { totalMs: 600_000, maxBytes: 256 * 1024 * 1024 };
@@ -74,11 +74,12 @@ export const tools: {
   fetch: (input, init) => fetch(input, init),
 };
 
-export type Host = "macos" | "linux";
+export type Host = "macos" | "linux" | "windows";
 
 export function host(): Host | undefined {
   if (tools.platform.startsWith("darwin-")) return "macos";
   if (tools.platform === "linux-x64") return "linux";
+  if (tools.platform === "win32-x64" || tools.platform === "win32-arm64") return "windows";
   return undefined;
 }
 
@@ -235,7 +236,7 @@ export function sha256Of(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
-async function fetchVerified(asset: string, expected: string, work: string, speak: Speaker): Promise<string> {
+export async function fetchVerified(asset: string, expected: string, work: string, speak: Speaker): Promise<string> {
   const path = join(work, asset);
   speak(`step download ${tools.releaseUrl}/${asset}`);
   try {
