@@ -251,7 +251,7 @@ test("on an unsupported platform computer refresh does nothing and setup names t
     assert.equal(await run(box, ["refresh"]), 0);
     assert.ok(!fs.existsSync(cuaHome()));
     assert.equal(await run(box, ["setup"]), 1);
-    assert.deepEqual(box.err, ["ardia computer: computer use through cua-driver needs macOS or Linux on x86_64 here\n"]);
+    assert.deepEqual(box.err, ["ardia computer: computer use through cua-driver needs macOS, Windows or Linux on x86_64 here\n"]);
     assert.equal(box.io.errorCode, "unsupported_platform");
   } finally {
     tools.platform = platform;

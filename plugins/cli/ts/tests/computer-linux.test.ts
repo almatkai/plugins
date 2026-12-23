@@ -528,7 +528,7 @@ test("display is Linux only, and unsupported platforms name what is supported", 
   tools.platform = "linux-arm64";
   for (const argv of [["setup"], ["display", "on"], ["call", "list_windows"]]) {
     assert.equal(await run(b, argv), 1);
-    assert.deepEqual(lines(b.err), ["ardia computer: computer use through cua-driver needs macOS or Linux on x86_64 here"]);
+    assert.deepEqual(lines(b.err), ["ardia computer: computer use through cua-driver needs macOS, Windows or Linux on x86_64 here"]);
     assert.equal(b.io.errorCode, "unsupported_platform");
   }
 }, SLOW_MS);

@@ -7,12 +7,14 @@ import { join } from "node:path";
 import { Ctx, pyResolve } from "../src/browse/commands/ctx.ts";
 import { fromControl, readControlFile } from "../src/browse/endpoint.ts";
 import { linkOnPipe } from "../src/browse/exchange.ts";
-import { computerMain } from "../src/computer/cli.ts";
 import { call, dataRoot } from "../src/control.ts";
 import { closePath, flock, O_DIRECTORY, openAt, openPath } from "../src/libc.ts";
 import { abspath, baseName } from "../src/paths.ts";
 import { checkInputs, packagedExecutable, which } from "../src/scripts/build.ts";
 import { anchorOf } from "../src/skill-commit.ts";
+import { CommandIo } from "../src/cmdio.ts";
+import { hooksInstall, hooksUninstall } from "../src/hooks/commands.ts";
+import { defaultCliHome } from "../src/usage.ts";
 import { controlFilePath, windowsDataDir } from "../src/socket-folder.ts";
 import { windowsProcess, windowsSid } from "../src/windows.ts";
 import { canonicalWindowsRoot, controlPipeName, controlPipePaths, PipeSocket, WindowsPipeServer } from "../src/windows-pipe.ts";
@@ -159,13 +161,13 @@ windows("Windows file locks contend until the descriptor closes", () => {
   }
 });
 
-windows("computer refresh is silent and other Windows computer commands explain platform support", async () => {
-  const output: string[] = [];
-  const io = { write: (text: string) => output.push(text), err: (text: string) => output.push(text) } as unknown as Parameters<typeof computerMain>[0];
-  expect(await computerMain(io, ["refresh"])).toBe(0);
-  expect(output).toEqual([]);
-  expect(await computerMain(io, ["setup"])).toBe(2);
-  expect(output.join("\n")).toContain("ardia computer is not supported on Windows");
+windows("the CLI keeps its files beside Ardia's, and hooks that need a background service say so", async () => {
+  expect(defaultCliHome()).toBe(join(process.env.LOCALAPPDATA as string, "Ardia", "CLI"));
+  const errors: string[] = [];
+  const io = new CommandIo(false, (stream, text) => void (stream === 2 && errors.push(text)));
+  expect(await hooksInstall(io, undefined)).toBe(1);
+  expect(await hooksUninstall(io, undefined)).toBe(1);
+  expect(errors.join("")).toContain("ardia hooks run runs the hooks while it is open");
 });
 
 windows("Control calls and DevTools grants use a live named pipe through slot discovery", async () => {

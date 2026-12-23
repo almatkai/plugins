@@ -3,7 +3,7 @@ import { writeText, explicitDataRoot } from "../configfiles.ts";
 import type { CommandIo } from "../cmdio.ts";
 import { dataRoot, HELLO_WAIT, type HelloWait, socketFile, socketFiles } from "../control.ts";
 import { dumps, type JsonObject, type Value } from "../json.ts";
-import { envSet, expandUser, join, purePath } from "../paths.ts";
+import { envSet, expandUser, join, purePath, WINDOWS } from "../paths.ts";
 import { cachedCaller } from "../caller.ts";
 import { PlistError } from "../plist.ts";
 import { connectStream } from "../stream.ts";
@@ -18,6 +18,8 @@ import { type Hook, HooksError, HookValueError, makeHook, MIN_IDLE, parseDuratio
 import { HooksWatch, LAUNCH_STATE, Service, watchHooks } from "./service.ts";
 import { osErrorText, strerrorOr } from "../util/os-errors.ts";
 import { splitlines, trimSpace } from "../util/space.ts";
+
+const NO_WINDOWS_SERVICE = "not available on Windows yet; ardia hooks run runs the hooks while it is open";
 
 function lexists(path: string): boolean {
   try {
@@ -70,7 +72,8 @@ export async function hooksList(io: CommandIo, dataDir: string | undefined, json
     io.out(`${hook.name}  [${hook.kind()}]  ${hook.trigger()}${match}  ${hook.action()}`);
   }
   if (problem !== null) io.err(`ardia hooks: ${problem}`);
-  if (paths.linux) {
+  if (WINDOWS) io.out(`background service: ${NO_WINDOWS_SERVICE}`);
+  else if (paths.linux) {
     if (!installed) io.out(`systemd user service ${SERVICE}: not installed (ardia hooks install)`);
     else if (state.get("loaded") === null) io.out(`systemd user service ${SERVICE}: installed, state unknown (systemctl --user didn't answer)`);
     else {
@@ -88,6 +91,11 @@ export async function hooksList(io: CommandIo, dataDir: string | undefined, json
 }
 
 function refuseScratch(io: CommandIo, dataDir: string | undefined, verb: string): boolean {
+  if (WINDOWS) {
+    io.err(`ardia hooks ${verb}: ${NO_WINDOWS_SERVICE}`);
+    io.errorCode = "unsupported_platform";
+    return true;
+  }
   if (!scratch(dataDir)) return false;
   io.err(`ardia hooks ${verb}: refused while --data-dir or $ARDIA_DATA_DIR picks a data dir; the ${agentWord(agentPaths())} is for the installed Ardia only`);
   return true;
