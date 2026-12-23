@@ -146,6 +146,27 @@ windows("Windows session discovery retains the launcher when a higher ancestor i
   }
 });
 
+windows("one agent keeps its session across the short-lived shells it runs each command in", () => {
+  const agent = { ppid: 1, started: "100", name: "claude.exe" };
+  const through = (shell: number, wrapper: number) => processRows((pid) => {
+    if (pid === process.ppid) return { ppid: shell, started: String(shell), name: "powershell.exe" };
+    if (pid === shell) return { ppid: wrapper, started: String(shell - 1), name: "cmd.exe" };
+    if (pid === wrapper) return { ppid: 4204, started: "200", name: "CMD.EXE" };
+    return pid === 4204 ? agent : null;
+  });
+  const first = launcherOf(through(11_000, 12_000), process.ppid);
+  const second = launcherOf(through(21_000, 22_000), process.ppid);
+  expect(first).toEqual({ pid: 4204, ...agent });
+  expect(second).toEqual(first);
+});
+
+windows("Windows session discovery stops at a parent id that a newer process took over", () => {
+  const shell = { ppid: 5000, started: "300", name: "bash.exe" };
+  const rows = processRows((pid) => pid === process.ppid ? shell : { ppid: 1, started: "900", name: "unrelated.exe" });
+  expect([...rows.keys()]).toEqual([process.ppid]);
+  expect(launcherOf(rows, process.ppid)).toBeNull();
+});
+
 function running(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -283,6 +304,7 @@ test("relative browse paths resolve a symlink in absolute and relative cwd befor
     expect(pyResolve("x", cwd)).toBe(join(target, "x"));
     if (process.platform === "win32") expect(pyResolve(root.slice(0, 2) + "x", cwd)).toBe(join(target, "x"));
     process.chdir(root);
+    delete process.env[`=${root.slice(0, 2)}`];
     const relativeCwd = join("base", "link") + sep + "..";
     expect(pyResolve("x", relativeCwd)).toBe(join(target, "x"));
     if (process.platform === "win32") expect(pyResolve("x", root.slice(0, 2) + relativeCwd)).toBe(join(target, "x"));

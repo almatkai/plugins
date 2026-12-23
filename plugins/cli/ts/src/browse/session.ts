@@ -101,6 +101,7 @@ const WRAPPERS = new Set([
   "sh", "bash", "zsh", "fish", "dash", "ksh", "mksh", "tcsh", "csh", "nu", "elvish", "xonsh", "pwsh", "env", "timeout", "gtimeout", "nohup", "nice",
   "xargs", "time", "sudo", "doas", "login", "script", "caffeinate", "stdbuf", "unbuffer", "direnv", "mise", "asdf", "rtx", "rtk", "chronic", "flock",
   "python", "python3", "uv", "sandbox-exec",
+  ...(WINDOWS ? ["cmd", "powershell", "winpty"] : []),
 ]);
 
 export type ProcessRow = { pid: number; ppid: number; started: string; name: string };
@@ -137,10 +138,15 @@ function procRows(): Map<number, ProcessRow> | null {
   return rows;
 }
 
+function tookOverParentId(parentStarted: string, childStarted: string): boolean {
+  return /^\d+$/u.test(parentStarted) && /^\d+$/u.test(childStarted) && BigInt(parentStarted) > BigInt(childStarted);
+}
+
 function nativeRows(lookup: typeof processBasicInfo): Map<number, ProcessRow> | null {
   if ((!WINDOWS && process.platform !== "darwin") || !libcLoaded()) return null;
   const rows = new Map<number, ProcessRow>();
   let pid = process.ppid;
+  let childStarted = "";
   for (let step = 0; step < MAX_WALK && pid > 1; step += 1) {
     let basic: ReturnType<typeof processBasicInfo>;
     try {
@@ -149,6 +155,8 @@ function nativeRows(lookup: typeof processBasicInfo): Map<number, ProcessRow> | 
       basic = null;
     }
     if (basic === null) return WINDOWS ? rows : null;
+    if (WINDOWS && tookOverParentId(basic.started, childStarted)) return rows;
+    childStarted = basic.started;
     rows.set(pid, { pid, ppid: basic.ppid, started: basic.started, name: basic.name });
     if (basic.ppid === pid) break;
     pid = basic.ppid;
